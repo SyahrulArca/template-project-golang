@@ -1,0 +1,67 @@
+---
+description: Klasifikasi otomatis infra vs integration saat user minta "koneksi ke A", plus checklist implementasi masing-masing
+alwaysApply: true
+---
+
+# Infra vs Integration
+
+Saat user meminta project terhubung ke sesuatu (mis. *"tolong bikin project ini bisa koneksi ke A"*), **klasifikasikan A dulu**, sebutkan hasilnya + alasan singkat di pesan pertama, baru implementasi.
+
+## Definisi
+
+| | **Infra** | **Integration** |
+|---|---|---|
+| Yang dihubungi | **Teknologi** — kita bicara lewat driver/protokolnya | **Aplikasi lain** — kita bicara lewat kontrak API bisnisnya |
+| Pemilik logika | Kita: skema, key, topic, bucket kita yang tentukan | Pihak lain: endpoint, payload, aturan bisnis mereka |
+| Cara konek | DSN / host:port + driver / SDK teknologi | Base URL + auth (API key, token, signature) + HTTP/gRPC/GraphQL/webhook |
+| Docs | `docs/infra/<teknologi>.md` | `docs/integration/<service>.md` |
+| Kode client | `infras/<teknologi>.go` | `internal/platform/<service>/client.go` |
+
+## Cara mendeteksi (urut, berhenti di yang pertama cocok)
+
+1. **Ada driver/protokol standar, dan kita yang menentukan isi datanya?** (SQL, Redis protocol, AMQP, Kafka, S3 API, SMTP, WebSocket server sendiri) → **infra**.
+2. **Ada dokumentasi API berisi endpoint bisnis milik pihak lain?** (`POST /payments`, `GET /users/:id`, `/check-token`) → **integration**.
+3. **Tes ganti vendor:** pindah ke vendor lain dengan teknologi sama cukup ganti DSN/endpoint → **infra**. Harus menulis ulang mapping request/response → **integration**.
+4. Masih ragu → **tanya user** dengan dua opsi beserta konsekuensinya. Jangan menebak.
+
+## Contoh
+
+| Permintaan | Kategori | Alasan |
+|---|---|---|
+| MySQL, MongoDB, ClickHouse, Elasticsearch/OpenSearch | infra | Database — driver + query kita |
+| Kafka, RabbitMQ, NATS, Redis Streams | infra | Broker — topic/queue kita |
+| S3, MinIO, GCS | infra | Object storage — bucket/key kita, S3 API standar |
+| SMTP server / relay | infra | Protokol SMTP standar |
+| WebSocket / SSE yang project ini sajikan | infra | Transport milik kita |
+| DB milik tim lain yang dibaca **langsung** pakai driver | infra | Konek lewat driver; catat pemilik & batasan (read-only) di docs |
+| Service internal lain (SSO, report-svc, user-svc) | integration | API bisnis milik tim lain |
+| Payment gateway (Midtrans, Xendit), WhatsApp API, Google Maps, OpenAI | integration | API vendor |
+| Email via API vendor (SendGrid, Mailgun HTTP API) | integration | Kontrak API vendor, bukan protokol SMTP |
+| Webhook masuk dari vendor | integration | Kontrak payload milik vendor |
+| Managed DB/cache di cloud (RDS, Cloud SQL, ElastiCache, Upstash Redis) | infra | Tetap teknologi yang sama; "managed" tidak mengubah kategori |
+
+## Checklist — Infra
+
+1. Config: struct di `config/config.go` + env di `.env.example` (prefix `<TEKNOLOGI>_`, mis. `MONGO_URI`)
+2. Client: `infras/<teknologi>.go` → `NewOptional<Tech>(cfg) (client, cleanup, error)` — kosong = skip; **pool/max connection wajib** bila teknologinya punya pool
+3. Wiring: panggil constructor di `InitializeAppContext` (`internal/app/deps.go`), tambahkan cleanup ke fungsi cleanup (urutan terbalik); field di `AppCtx` + `route.Deps`
+4. Health: entry di `healthDependencies` (`.cursor/rules/health-check.mdc`) — tanya user `required` atau tidak
+5. Lokal: service di `docker-compose.yml` dengan healthcheck (bila bisa dijalankan lokal)
+6. Test: config/constructor (mis. wajib pool > 0) + case health `disabled`/`down`
+7. Docs: `docs/infra/<teknologi>.md` (pola `postgres.md`) + baris di `docs/infra/readme.md`
+
+## Checklist — Integration
+
+1. Config: base URL, auth, timeout di `config/config.go` + `.env.example` (prefix `<SERVICE>_`, mis. `SSO_BASE_URL`)
+2. Client: `internal/platform/<service>/client.go` — pakai `http.Client` dengan **timeout eksplisit**, method per endpoint yang dipakai saja, DTO request/response eksternal di package itu (tidak bocor ke domain)
+3. Error mapping ke `apperror`: service error/invalid → 502 `<service>.unavailable` / `<service>.invalid_response`, timeout → 504 `<service>.timeout` (`docs/commons/schema/http-code-rules.md`)
+4. Wiring: client dibuat di `internal/app/deps.go`, di-inject ke modul yang memakai lewat `route.Deps`; kosong config = fitur terkait tidak aktif
+5. Health: entry di `healthDependencies` dengan ping ringan (endpoint health/`HEAD`/TCP), **bukan** endpoint bisnis/berbayar
+6. Test: client dengan `httptest.Server` (sukses, 4xx/5xx, timeout) + case health
+7. Docs: `docs/integration/<service>.md` (template di `docs/integration/readme.md`) + baris di tabel daftar
+
+## Jangan
+
+- Taruh client integration di `infras/` atau client infra di `internal/platform/`
+- Panggil API service lain langsung dari handler/application — selalu lewat client
+- Dokumentasikan satu hal di dua folder — pilih satu, link dari yang lain

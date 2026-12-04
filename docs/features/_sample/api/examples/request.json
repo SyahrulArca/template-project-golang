@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "url": "/api/v1/sample/foo/foo-001?include_items=false",
+  "headers": {
+    "X-Request-ID": "3f1c2a9e-0000-4000-8000-000000000001"
+  }
+}

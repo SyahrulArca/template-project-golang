@@ -1,0 +1,37 @@
+---
+description: Setiap infra atau integration baru wajib punya health check di GET /health
+alwaysApply: true
+---
+
+# Health check wajib untuk infra & integration baru
+
+Setiap kali menambah **infra** (DB, cache, queue, storage, websocket, ... → `docs/infra/`) atau **integration** (service internal / pihak ketiga → `docs/integration/`), **dalam PR yang sama** wajib:
+
+1. **Daftarkan** di `healthDependencies` — `internal/route/health.go` (cukup 1 entry):
+
+```go
+{name: "<nama>", required: <bool>, configured: cfg.<X>.Host != "", ping: <fungsi ping atau nil>},
+```
+
+2. **Tentukan `required`** — tanya user bila tidak jelas:
+
+| `required` | Kapan | Bila down |
+|---|---|---|
+| `true` | Sumber data / sebagian besar request gagal tanpanya (mis. Postgres) | `unhealthy` · **503** |
+| `false` | Pelengkap / ada fallback / hanya sebagian fitur (cache, notifikasi, API vendor opsional) | `degraded` · 200 |
+
+3. **Ping harus ringan & cepat** (timeout 1 detik sudah dipasang di `runCheck`):
+   - Infra: perintah ping native (`PingContext`, `PING`, `HEAD bucket`, cek koneksi broker).
+   - Integration: endpoint health/status milik service itu, atau `HEAD`/TCP dial ke base URL. **Jangan** panggil endpoint bisnis, endpoint berbayar/ber-quota, atau yang menulis data.
+   - Pihak ketiga dengan rate limit ketat → cache hasil ping (mis. 30 detik) di client-nya.
+   - `ping` = `nil` bila client gagal dibuat saat startup → otomatis `down`.
+
+4. **Test** — tambah case di `internal/route/health_test.go` (minimal: `disabled` dan `down`; pakai alamat mati `127.0.0.1:1` atau stub, bukan service sungguhan).
+
+5. **Sinkron artefak `/health`**:
+   - `docs/features/health/readme.md` — contoh response + tabel aturan status
+   - `api/contract/contract_api.json` — `checks.<nama>` di `response200` / `response503`
+   - `api/postman/go-template-shrl.postman_collection.json` — tambah `<nama>` di test `checks`
+   - `docs/infra/<komponen>.md` atau `docs/integration/<service>.md` — bagian **Health check** (nama check, `required`, cara ping)
+
+Jangan merge infra/integration baru tanpa health check-nya.

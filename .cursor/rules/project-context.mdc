@@ -1,0 +1,62 @@
+---
+description: Konteks project go-template-shrl — struktur, konvensi, docs
+alwaysApply: true
+---
+
+# go-template-shrl
+
+Go + Echo, DDD modular + CQRS. Prinsip: DDD, SOLID, KISS — detail `docs/architecture/readme.md`.
+
+## Konvensi modul
+
+- Fitur baru → `internal/modules/<domain>/<feature>/`
+- Layer: `domain/` · `application/command|query/` · `infrastructure/persistence/` (+ `model/`) · `interface/http/` (+ `dto/`)
+- Repo interface **inline** di file query/command handler yang memakainya
+- Handler HTTP: bind + validate DTO, panggil application, `api.OK` / `api.HandleError` — **tanpa SQL**
+- Teruskan `c.Request().Context()` ke application & repository
+- Modul tidak import modul lain; logika bersama (≥ 2 modul, pure) → `internal/shared/`
+- Error → `*apperror.AppError` dengan `reason` stabil `<domain>.<snake_case>`
+
+## Setiap tambah/ubah/hapus endpoint HTTP — update bersamaan
+
+| Artefak | Path |
+|---|---|
+| Route | `internal/route/route.go` |
+| Contract | `api/contract/contract_api.json` |
+| Postman | `api/postman/go-template-shrl.postman_collection.json` |
+| Docs fitur | `docs/features/<domain>/<feature>/` — salin dari `docs/features/_sample/` (`readme.md`, `api/`, `domain/`, `sql/`) |
+
+## Docs — taruh di folder yang tepat (`docs/readme.md`)
+
+| Isi | Folder |
+|---|---|
+| Rumus/narasi perhitungan universal | `docs/algorithm/` |
+| Prinsip & struktur | `docs/architecture/` |
+| Helper/util umum | `docs/commons/` |
+| 1 endpoint / 1 modul | `docs/features/<domain>/<feature>/` |
+| MySQL, Redis, Postgres, WebSocket, ... | `docs/infra/` |
+| Service internal / pihak ketiga | `docs/integration/` |
+
+## Key paths
+
+| Purpose | Path |
+|---|---|
+| Bootstrap Echo + middleware global | `internal/app/app.go` |
+| Wiring dependency (manual, tanpa Wire) | `internal/app/deps.go` → `InitializeAppContext` |
+| Migrasi Postgres | `migrations/*.sql` → `go run main.go migrate up` |
+| Routes | `internal/route/route.go` |
+| Config env | `config/config.go`, `.env.example` |
+| Response envelope | `internal/util/api` |
+| App error | `internal/shared/apperror` |
+
+## Infra & integration baru
+
+Klasifikasikan dulu: teknologi lewat driver/protokol → **infra**; aplikasi lain lewat API bisnisnya → **integration** — `.cursor/rules/infra-vs-integration.mdc`. Wajib punya health check di `GET /health` dalam PR yang sama — lihat `.cursor/rules/health-check.mdc`.
+
+## Do NOT
+
+- Tambah endpoint tanpa contract + Postman + docs fitur
+- Tambah infra / integration tanpa check di `/health`
+- SQL di handler HTTP atau di `domain/`
+- Import silang antar modul
+- Commit `.env` / secret

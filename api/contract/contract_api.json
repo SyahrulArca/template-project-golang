@@ -1,0 +1,52 @@
+{
+  "info": {
+    "name": "go-template-shrl",
+    "version": "0.1.0",
+    "description": "Machine-readable API contract.",
+    "baseUrl": "http://localhost:8080",
+    "apiPrefix": "/api/v1",
+    "postmanCollection": "api/postman/go-template-shrl.postman_collection.json"
+  },
+  "envelope": {
+    "success": {
+      "success": true,
+      "data": {},
+      "timestamp": "2026-12-02T12:00:00.000+07:00"
+    },
+    "error": {
+      "success": false,
+      "status_code": 400,
+      "message": "Invalid request payload",
+      "reason": "request.invalid_payload",
+      "errors": [{ "key": "field_name", "message": "alasan field ditolak" }],
+      "path": "/api/v1/example",
+      "timestamp": "2026-12-02T12:00:00.000+07:00"
+    }
+  },
+  "endpoints": [
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "auth": "none",
+      "docs": "docs/features/health/readme.md",
+      "description": "Proses + koneksi Postgres & Redis. Tanpa envelope. Postgres down → 503 unhealthy; Redis down → 200 degraded. checks.*.error hanya saat debug mode.",
+      "response200": {
+        "status": "healthy | degraded",
+        "service": "go-template-shrl",
+        "checks": {
+          "postgres": { "status": "up | disabled", "latency": "1.2ms" },
+          "redis": { "status": "up | down | disabled", "latency": "310µs" }
+        }
+      },
+      "response503": {
+        "status": "unhealthy",
+        "service": "go-template-shrl",
+        "checks": {
+          "postgres": { "status": "down", "latency": "1.0003s" },
+          "redis": { "status": "up | down | disabled" }
+        }
+      }
+    }
+  ]
+}

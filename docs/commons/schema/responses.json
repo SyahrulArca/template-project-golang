@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "go-template-shrl/docs/commons/schema/responses.json",
+  "title": "Base API Response",
+  "$comment": "Versi baca-manusia: docs/commons/schema/responses.md. Aturan pemilihan HTTP status + reason: WAJIB baca docs/commons/schema/http-code-rules.md.",
+  "description": "Envelope standar semua endpoint /api/v1/*. Kode: internal/util/api/api_response.go. Pengecualian: GET /health tidak memakai envelope ({status, service, checks} — docs/features/health/readme.md). Field 'timestamp' selalu WIB (Asia/Jakarta) format 2006-01-02T15:04:05.000-07:00.",
+  "oneOf": [
+    { "$ref": "#/$defs/SuccessResponse" },
+    { "$ref": "#/$defs/ErrorResponse" }
+  ],
+  "$defs": {
+    "Timestamp": {
+      "type": "string",
+      "description": "Waktu server saat response dibuat, WIB.",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2}$",
+      "examples": ["2026-12-02T12:00:00.000+07:00"]
+    },
+
+    "SuccessResponse": {
+      "title": "Success (2xx)",
+      "description": "api.OK → 200, api.Created → 201, api.OKNull → 200 dengan data: null. Bentuk sama untuk debug on maupun off. 'data' tidak muncul bila nil, kecuali via api.OKNull.",
+      "type": "object",
+      "required": ["success", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": true },
+        "data": {
+          "description": "Payload endpoint — object, array, atau null. Shape per endpoint di docs/features/<domain>/<feature>/api/contract.md."
+        },
+        "timestamp": { "$ref": "#/$defs/Timestamp" }
+      },
+      "examples": [
+        {
+          "success": true,
+          "data": { "id": "foo-001", "name": "Foo Pertama" },
+          "timestamp": "2026-12-02T12:00:00.000+07:00"
+        },
+        {
+          "success": true,
+          "data": null,
+          "timestamp": "2026-12-02T12:00:00.000+07:00"
+        }
+      ]
+    },
+
+    "ErrorResponse": {
+      "title": "Failed (4xx / 5xx)",
+      "description": "api.HandleError / api.Fail / api.FailStatus. Field 'debug' HANYA muncul bila debug mode on (APP_DEBUG=true dan APP_ENV != production). Debug mode tidak mengubah field lain: message tetap pesan aman, raw error hanya di debug.error.",
+      "type": "object",
+      "required": ["success", "status_code", "message", "path", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "success": { "const": false },
+        "status_code": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599,
+          "description": "Sama dengan HTTP status code. Status yang diizinkan & kapan dipakai: docs/commons/schema/http-code-rules.md.",
+          "enum": [400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 502, 503, 504]
+        },
+        "message": {
+          "type": "string",
+          "description": "Pesan untuk manusia. Boleh berubah — client jangan bergantung pada teks ini."
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$",
+          "description": "Kode error stabil '<domain>.<snake_case>' — ini yang dipakai client untuk branching. Kosong hanya untuk FailStatus tanpa reason.",
+          "examples": ["internal.server_error", "request.invalid_payload", "resource.not_found", "auth.unauthorized", "auth.forbidden", "http.error", "http.rate_limited"]
+        },
+        "errors": {
+          "type": "array",
+          "description": "Daftar field input yang ditolak (apperror.WithFields). Hanya ada pada error validasi.",
+          "items": { "$ref": "#/$defs/FieldError" },
+          "minItems": 1
+        },
+        "details": {
+          "type": "object",
+          "description": "Konteks tambahan bebas dari api.FailWithDetails. Hanya ada bila diisi handler."
+        },
+        "path": {
+          "type": "string",
+          "description": "URL path request (tanpa query string).",
+          "examples": ["/api/v1/foo/123"]
+        },
+        "timestamp": { "$ref": "#/$defs/Timestamp" },
+        "debug": { "$ref": "#/$defs/DebugInfo" }
+      }
+    },
+
+    "FieldError": {
+      "type": "object",
+      "required": ["key", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "description": "Nama field JSON yang ditolak." },
+        "message": { "type": "string", "description": "Alasan field ditolak." }
+      }
+    },
+
+    "DebugInfo": {
+      "title": "Debug detail (debug mode only)",
+      "description": "Diisi oleh HandleError/Fail dari error asli. Tidak pernah muncul di production. Jangan dipakai client untuk logic.",
+      "type": "object",
+      "required": ["error"],
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "string",
+          "description": "Teks error asli (err.Error()), mis. error SQL/network yang di-mask menjadi 'Internal server error' di field message."
+        },
+        "request_id": {
+          "type": "string",
+          "description": "Sama dengan header X-Request-ID — cari di logs/app.log."
+        }
+      }
+    }
+  },
+
+  "x-modes": {
+    "debugOff": {
+      "description": "Default & selalu di production. Error non-AppError → 500 dengan message generik, tanpa 'debug'.",
+      "example": {
+        "success": false,
+        "status_code": 500,
+        "message": "Internal server error",
+        "reason": "internal.server_error",
+        "path": "/api/v1/foo/123",
+        "timestamp": "2026-12-02T12:00:00.000+07:00"
+      }
+    },
+    "debugOn": {
+      "description": "APP_DEBUG=true dan APP_ENV != production. Envelope sama persis + object 'debug'.",
+      "example": {
+        "success": false,
+        "status_code": 500,
+        "message": "Internal server error",
+        "reason": "internal.server_error",
+        "path": "/api/v1/foo/123",
+        "timestamp": "2026-12-02T12:00:00.000+07:00",
+        "debug": {
+          "error": "dial tcp 127.0.0.1:3306: connect: connection refused",
+          "request_id": "3f1c2a9e-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    "validationError": {
+      "description": "apperror.ErrInvalidPayload.WithFields(...) — sama di kedua mode (debug on menambah 'debug').",
+      "example": {
+        "success": false,
+        "status_code": 400,
+        "message": "Invalid request payload",
+        "reason": "request.invalid_payload",
+        "errors": [{ "key": "age", "message": "harus bilangan lebih dari 0" }],
+        "path": "/api/v1/foo",
+        "timestamp": "2026-12-02T12:00:00.000+07:00"
+      }
+    }
+  }
+}
